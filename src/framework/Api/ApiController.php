@@ -1728,7 +1728,9 @@ abstract class ApiController extends ResourceController implements IApi, ISubRes
                     response()->code(404)->error("Register for id=$id doesn't exist!");
                 }
 
-                if  ($owned && !$acl->hasSpecialPermission('write_all') && $rows[0][$this->instance->belongsTo()] != $uid){
+                $canWriteOtherOwners = $acl->hasSpecialPermission('write_all')
+                    || $acl->hasResourcePermission('write_all', $this->table_name);
+                if  ($owned && !$canWriteOtherOwners && $rows[0][$this->instance->belongsTo()] != $uid){
                     error('Forbidden', 403, 'You are not the owner!');
                 }   
             }           
@@ -2437,7 +2439,9 @@ abstract class ApiController extends ResourceController implements IApi, ISubRes
                 $data['belongs_to'] = $f_rows[0][$this->instance->belongsTo()];    
             } else {
                 // La columna de ownership es configurable por Model ($belongsTo) — no siempre 'belongs_to'
-                if ($owned && !$acl->hasSpecialPermission('write_all') && $rows[0][$this->instance->belongsTo()] != auth()->uid()){
+                $canWriteOtherOwners = $acl->hasSpecialPermission('write_all')
+                    || $acl->hasResourcePermission('write_all', $this->table_name);
+                if ($owned && !$canWriteOtherOwners && $rows[0][$this->instance->belongsTo()] != auth()->uid()){
                     error('Forbidden', 403, 'You are not the owner');
                 }
             }

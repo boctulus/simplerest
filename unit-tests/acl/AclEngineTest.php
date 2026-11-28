@@ -72,6 +72,13 @@ class AclEngineTest extends TestCase
                 'sp_permissions' => ['impersonate'],
                 'tb_permissions' => [],
             ],
+            'properties_writer' => [
+                'role_id'        => 11,
+                'sp_permissions' => [],
+                'tb_permissions' => [
+                    'properties' => ['update', 'write_all'],
+                ],
+            ],
         ];
 
         $parentRoleNames = [
@@ -118,6 +125,17 @@ class AclEngineTest extends TestCase
     {
         $ctx = new AclContext(roles: ['vendedor']);
         $this->assertFalse($this->engine->hasResourcePermission('delete', 'foo', $ctx));
+    }
+
+    public function test_resource_write_all_is_limited_to_its_resource(): void
+    {
+        $ctx = new AclContext(roles: ['properties_writer']);
+
+        $this->assertTrue($this->engine->hasResourcePermission('write_all', 'properties', $ctx));
+        $this->assertFalse($this->engine->hasResourcePermission('write_all', 'condominiums', $ctx));
+        $this->assertFalse($this->engine->hasSpecialPermission('write_all', $ctx));
+        $this->assertTrue($this->engine->hasResourcePermission('update', 'properties', $ctx));
+        $this->assertFalse($this->engine->hasResourcePermission('update', 'condominiums', $ctx));
     }
 
     // ── Special permission ─────────────────────────────────────────────────

@@ -82,6 +82,37 @@ class AclWildcardSemanticsTest extends TestCase
         $builder->addResourcePermissions('*', ['show']);
     }
 
+    public function test_acl_builder_supports_resource_scoped_write_all(): void
+    {
+        $builder = (new \ReflectionClass(AclWildcardTestBuilder::class))
+            ->newInstanceWithoutConstructor();
+        $builder->addRole('probe', 1)
+            ->addResourcePermissions('properties', ['update', 'write_all']);
+
+        $engine = new AclEngine($builder->getSnapshot());
+        $context = new AclContext(roles: ['probe'], authenticated: true);
+
+        $this->assertTrue($engine->hasResourcePermission('write_all', 'properties', $context));
+        $this->assertFalse($engine->hasResourcePermission('write_all', 'condominiums', $context));
+        $this->assertFalse($engine->hasSpecialPermission('write_all', $context));
+        $this->assertTrue($engine->hasResourcePermission('update', 'properties', $context));
+    }
+
+    public function test_resource_write_all_deny_revokes_only_ownership_bypass(): void
+    {
+        $builder = (new \ReflectionClass(AclWildcardTestBuilder::class))
+            ->newInstanceWithoutConstructor();
+        $builder->addRole('probe', 1)
+            ->addResourcePermissions('properties', ['update', 'write_all'])
+            ->addDenyResourcePermissions('properties', ['write_all']);
+
+        $engine = new AclEngine($builder->getSnapshot());
+        $context = new AclContext(roles: ['probe'], authenticated: true);
+
+        $this->assertFalse($engine->hasResourcePermission('write_all', 'properties', $context));
+        $this->assertTrue($engine->hasResourcePermission('update', 'properties', $context));
+    }
+
     public function test_legacy_context_does_not_expand_literal_star_to_other_resources(): void
     {
         $snapshot = $this->snapshot(['*' => ['show']]);
