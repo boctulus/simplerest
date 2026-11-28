@@ -6,6 +6,15 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 
 class ApiAuthorizationDispatchTest extends TestCase
 {
+    public function testOwnerGuardsAcceptResourceScopedWriteAll(): void
+    {
+        $source = file_get_contents(dirname(__DIR__, 2) . '/src/framework/Api/ApiController.php');
+        self::assertIsString($source);
+
+        self::assertSame(2, substr_count($source, "hasResourcePermission('write_all', \$this->table_name)"));
+        self::assertSame(2, substr_count($source, "\$canWriteOtherOwners = \$acl->hasSpecialPermission('write_all')"));
+    }
+
     private function probe(
         string $originalMethod,
         ?string $overrideMethod,

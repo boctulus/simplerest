@@ -52,6 +52,13 @@ class AclCompiledPermissionsTest extends TestCase
                     'products' => ['show_all', 'list_all'],
                 ],
             ],
+            'properties_writer' => [
+                'role_id'        => 101,
+                'sp_permissions' => [],
+                'tb_permissions' => [
+                    'properties' => ['update', 'write_all'],
+                ],
+            ],
         ];
 
         $this->snapshot = new AclSnapshot(
@@ -150,6 +157,24 @@ class AclCompiledPermissionsTest extends TestCase
 
         $this->assertTrue($engine->can($context, 'show', 'products'));
         $this->assertFalse($engine->can($context, 'delete', 'products'));
+    }
+
+    public function test_compiled_resource_write_all_is_limited_to_its_resource(): void
+    {
+        $engine = new AclEngine($this->snapshot);
+        $ctx = AclContext::withCompiled(
+            snapshot: $this->snapshot,
+            compiler: $this->compiler,
+            userId: null,
+            roles: ['properties_writer'],
+            authenticated: true
+        );
+
+        $this->assertTrue($engine->hasResourcePermission('write_all', 'properties', $ctx));
+        $this->assertFalse($engine->hasResourcePermission('write_all', 'condominiums', $ctx));
+        $this->assertFalse($engine->hasSpecialPermission('write_all', $ctx));
+        $this->assertTrue($engine->hasResourcePermission('update', 'properties', $ctx));
+        $this->assertFalse($engine->hasResourcePermission('update', 'condominiums', $ctx));
     }
 
     public function test_legacy_path_when_compiled_permissions_null(): void

@@ -238,6 +238,10 @@ abstract class Acl implements IAcl
                     $this->role_perms[$this->current_role]['tb_permissions'][$table][] = 'update';
                     $this->role_perms[$this->current_role]['tb_permissions'][$table][] = 'delete';
                 break;
+                case 'write_all':
+                    // Resource-scoped ownership bypass. CRUD actions still need their own grants.
+                    $this->role_perms[$this->current_role]['tb_permissions'][$table][] = 'write_all';
+                break;
 
                 default:
                     throw new \Exception("'$tbp' is not a valid resource permission");
@@ -281,6 +285,7 @@ abstract class Acl implements IAcl
                 case 'create':
                 case 'update':
                 case 'delete':
+                case 'write_all':
                     $expanded[] = $a;
                     break;
                 default:
@@ -451,7 +456,7 @@ abstract class Acl implements IAcl
             $role_names = auth()->getRoles();
         }
 
-        $allowed = ['show', 'show_all', 'list', 'list_all', 'create', 'update', 'delete'];
+        $allowed = ['show', 'show_all', 'list', 'list_all', 'create', 'update', 'delete', 'write_all'];
 
         if (!in_array($perm, $allowed)){
             throw new \InvalidArgumentException("hasResourcePermission : invalid permission '$perm'. Allowed: ". implode(', ', $allowed));
@@ -543,7 +548,7 @@ abstract class Acl implements IAcl
     public function getResourcePermissions(string $role, string $resource, $op_type = null): array {
         $ops = [
             'read'  => ['show', 'list', 'show_all', 'list_all'],
-            'write' => ['create', 'update', 'delete']
+            'write' => ['create', 'update', 'delete', 'write_all']
         ];
 
         if ($op_type != null && ($op_type != 'read' && $op_type != 'write')){
