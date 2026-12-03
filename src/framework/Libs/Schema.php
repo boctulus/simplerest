@@ -448,15 +448,26 @@ class Schema
 
 	// bool|int
 	static function FKcheck($status){
-		$conn = DB::getConnection();   
+		$driver = DB::driver();
 
-		switch (DB::driver()){
+		// PostgreSQL has no session-level FOREIGN_KEY_CHECKS toggle; it enforces
+		// referential integrity per statement and resolves FK dependencies
+		// through the catalog during DDL.
+		if ($driver === 'pgsql' || $driver === 'postgres'){
+			return;
+		}
+
+		$conn = DB::getConnection();
+
+		switch ($driver){
 			case 'mysql':
 				$cmd = "SET FOREIGN_KEY_CHECKS=" . ((int) $status) .";";
 				break;
 			case 'sqlite':
 				$cmd = "PRAGMA foreign_keys = " . ($status ? 'ON' : 'OFF')  . ";";
 				break;
+			default:
+				throw new \RuntimeException("FKcheck: unsupported driver '$driver'");
 		}
 
 		$st = $conn->prepare($cmd);
