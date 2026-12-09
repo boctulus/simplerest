@@ -1,0 +1,1 @@
+Corregir el 403 de ownership de SimpleRest sin conceder write_all global. Aprobado por el usuario: agregar un permiso write_all limitado al recurso properties, integrar el permiso en GoProp y añadir/ejecutar pruebas focalizadas de ACL.
