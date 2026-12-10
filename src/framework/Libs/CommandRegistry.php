@@ -27,6 +27,7 @@ class CommandRegistry
     private array $commandCandidates = [];
     private array $aliasCandidates   = [];
     private array $diagnostics       = [];
+    private array $groupHelpParameters = [];
     private ?array $composerCommandClassMap = null;
     private ?array $providedConfig    = null;
     private bool  $debug;
@@ -74,6 +75,7 @@ class CommandRegistry
         $this->reportDiagnostics();
         $this->loadCrossAliases($config);
         $this->assertNoCommandGroupCollisions();
+        $this->groupHelpParameters = $config['group_help_parameters'] ?? [];
 
         if ($this->debug) {
             $total  = count($this->commands);
@@ -612,10 +614,18 @@ class CommandRegistry
         $groupPath   = trim($group);
         $commandName = null;
         $commandArgs = [];
+        $helpRequested = false;
+        $immediatelyAfterCommand = false;
 
         foreach ($args as $arg) {
             if ($commandName !== null) {
+                if ($immediatelyAfterCommand && $arg === 'help') {
+                    $helpRequested = true;
+                    $immediatelyAfterCommand = false;
+                    continue;
+                }
                 $commandArgs[] = $arg;
+                $immediatelyAfterCommand = false;
                 continue;
             }
             if (str_starts_with($arg, '-')) {
@@ -632,6 +642,7 @@ class CommandRegistry
                 continue;
             }
             $commandName = $arg;
+            $immediatelyAfterCommand = true;
         }
 
         if (!$commandName) {
@@ -640,7 +651,7 @@ class CommandRegistry
         }
 
         // --help after command name → show command help
-        if ($isHelp) {
+        if ($isHelp || $helpRequested) {
             $this->showCommandHelp($groupPath, $commandName);
             return;
         }
@@ -825,6 +836,34 @@ class CommandRegistry
 
         echo "Usa 'php com {$group} <comando> --help' para detalles de un comando.\n";
         echo "Usa 'php com {$group} help' para ayuda completa del grupo.\n\n";
+
+        $this->showGroupHelpParameters($group);
+    }
+
+    public function showGroupHelpParameters(string $group): void
+    {
+        $parameters = $this->groupHelpParameters[$group] ?? [];
+        $options    = $parameters['options'] ?? [];
+        $flags      = $parameters['flags'] ?? [];
+
+        if (empty($options) && empty($flags)) {
+            return;
+        }
+
+        echo "Parámetros comunes del grupo '{$group}':\n";
+
+        foreach ($options as $name => $definition) {
+            $value       = $definition['value'] ?? '<value>';
+            $description = $definition['describe'] ?? '';
+            printf("  %-30s %s\n", "--{$name}={$value}", $description);
+        }
+
+        foreach ($flags as $name => $definition) {
+            $description = $definition['describe'] ?? '';
+            printf("  %-30s %s\n", "--{$name}", $description);
+        }
+
+        echo "\n";
     }
 
     public function showCommandHelp(string $group, string $commandName): void

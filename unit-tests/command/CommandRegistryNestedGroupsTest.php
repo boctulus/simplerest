@@ -104,6 +104,36 @@ class CommandRegistryNestedGroupsTest extends TestCase
         $this->assertStringContainsString('saas capacity show', $output);
     }
 
+    public function test_group_help_parameters_and_command_help_keyword(): void
+    {
+        $registry = $this->createRegistry($this->newRoot(), [
+            'users' => [
+                'list-users' => 'users-list',
+            ],
+        ], [
+            'group_help_parameters' => [
+                'users' => [
+                    'options' => [
+                        'to' => ['value' => '<connection>', 'describe' => 'Connection ID'],
+                    ],
+                    'flags' => [
+                        'demo' => ['describe' => 'Demo connection'],
+                    ],
+                ],
+            ],
+        ]);
+
+        $output = $this->capture(static fn() => $registry->dispatch('users', []));
+        $this->assertStringContainsString("Parámetros comunes del grupo 'users':", $output);
+        $this->assertStringContainsString('--to=<connection>', $output);
+        $this->assertStringContainsString('--demo', $output);
+
+        // "<command> help" must show command help, never execute the command.
+        $output = $this->capture(static fn() => $registry->dispatch('users', ['list-users', 'help']));
+        $this->assertStringContainsString('Comando: php com users list-users', $output);
+        $this->assertStringNotContainsString('users-list|', $output);
+    }
+
     public function test_command_subgroup_collision_is_rejected(): void
     {
         $root = $this->newRoot();
