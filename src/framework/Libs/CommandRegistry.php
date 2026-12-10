@@ -802,6 +802,10 @@ class CommandRegistry
             }
         }
 
+        if (!$verbose && !empty($this->groups[$group])) {
+            echo "\n";
+        }
+
         // Show immediate subgroups (nested groups below this one)
         $subgroups = $this->immediateSubgroups($group);
 
