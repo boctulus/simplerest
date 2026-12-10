@@ -78,6 +78,24 @@ class CommandRegistryNestedGroupsTest extends TestCase
         $this->assertStringContainsString('Comando: php com saas capacity show', $output);
     }
 
+    public function test_group_help_separates_command_lists_from_following_sections(): void
+    {
+        $registry = $this->createRegistry($this->newRoot(), [
+            'saas' => ['offer-show' => 'flat-offer'],
+            'saas/capacity' => ['show' => 'nested-show'],
+        ]);
+
+        $output = $this->capture(static fn() => $registry->dispatch('saas', []));
+        $this->assertStringContainsString("\n\nSubgrupos de 'saas':", $output);
+
+        $output = $this->capture(static fn() => $registry->dispatch('saas', ['capacity']));
+        $this->assertStringContainsString("\n\nUsa 'php com saas capacity <comando> --help'", $output);
+
+        $output = $this->capture(static fn() => $registry->dispatch('saas', ['capacity', 'help']));
+        $this->assertStringContainsString("\n\nUsa 'php com saas capacity <comando> --help'", $output);
+        $this->assertStringNotContainsString("\n\n\nUsa ", $output);
+    }
+
     public function test_cross_alias_to_nested_target_and_alias_only_group(): void
     {
         $registry = $this->createRegistry($this->newRoot(), [
