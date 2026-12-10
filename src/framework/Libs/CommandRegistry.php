@@ -5,14 +5,19 @@ namespace Boctulus\Simplerest\Core\Libs;
 use Boctulus\Simplerest\Core\Commands\BaseCommand;
 
 /**
- * Auto-discovers commands from group folders and flat command roots.
+ * Auto-discovers and dispatches commands organized in group folders.
  *
  * Convention:
- *   app/Commands/{group}/{Name}Command.php → group comes from the directory
+ *   app/Commands/{group}/{Name}Command.php  → php com {group} {name}
+ *   app/Commands/{group}/{subgroup}/{Name}Command.php → nested group "group subgroup"
  *   flat package src/Commands/{Name}Command.php → group comes from BaseCommand::$group
  *
- * Directories starting with '_' or '.' are skipped (e.g., _disabled).
- * Files starting with 'Base' or 'Abstract' are skipped (base classes).
+ * A group's path is space-separated ("saas capacity"); a command name cannot
+ * collide with a subgroup of the same parent group.
+ *
+ * Directories starting with '_' or '.' and directories named 'lib' are skipped
+ * (auxiliary code, e.g. skill/lib). Files starting with 'Base' or 'Abstract'
+ * are skipped (base classes).
  */
 class CommandRegistry
 {
@@ -23,6 +28,7 @@ class CommandRegistry
     private array $commandCandidates = [];
     private array $aliasCandidates   = [];
     private array $diagnostics       = [];
+    private array $groupHelpParameters = [];
     private ?array $composerCommandClassMap = null;
     private ?array $providedConfig    = null;
     private bool  $debug;
@@ -64,15 +70,17 @@ class CommandRegistry
                 if (str_starts_with($entry, '_') || str_starts_with($entry, '.')) continue;
 
                 $groupPath = $basePath . DIRECTORY_SEPARATOR . $entry;
-                if (!is_dir($groupPath)) continue;
+                if (!is_dir($groupPath) || is_link($groupPath)) continue;
 
-                $this->loadCommandsFromDirectory($groupPath, $entry, $source['id'], $source['tier']);
+                $this->discoverGroupDirectory($groupPath, $entry, $source['id'], $source['tier']);
             }
         }
 
         $this->resolveCommandCandidates($config);
         $this->reportDiagnostics();
         $this->loadCrossAliases($config);
+        $this->assertNoCommandGroupCollisions();
+        $this->groupHelpParameters = $config['group_help_parameters'] ?? [];
 
         if ($this->debug) {
             $total  = count($this->commands);
@@ -101,8 +109,8 @@ class CommandRegistry
     private function loadCrossAliases(array $config): void
     {
         foreach ($config['cross_aliases'] ?? [] as $source => $target) {
-            [$sg, $sc] = array_pad(explode(' ', trim($source), 2), 2, '');
-            [$tg, $tc] = array_pad(explode(' ', trim($target), 2), 2, '');
+            [$sg, $sc] = $this->splitGroupAndCommand((string) $source);
+            [$tg, $tc] = $this->splitGroupAndCommand((string) $target);
             if (!$sg || !$sc || !$tg || !$tc) {
                 throw new \InvalidArgumentException("Invalid cross-group command alias '{$source}' => '{$target}'");
             }
@@ -238,6 +246,101 @@ class CommandRegistry
 
             $this->loadCommandFromFile($file, $groupName, $sourceId, $tier);
         }
+    }
+
+    private function discoverGroupDirectory(string $dirPath, string $groupName, string $sourceId, string $tier): void
+    {
+        $this->loadCommandsFromDirectory($dirPath, $groupName, $sourceId, $tier);
+
+        foreach (scandir($dirPath) ?: [] as $entry) {
+            if ($entry === '.' || $entry === '..') continue;
+            if (str_starts_with($entry, '_') || str_starts_with($entry, '.')) continue;
+            if (strcasecmp($entry, 'lib') === 0) continue;
+
+            $subPath = $dirPath . DIRECTORY_SEPARATOR . $entry;
+            if (!is_dir($subPath) || is_link($subPath)) continue;
+
+            $this->discoverGroupDirectory($subPath, trim("{$groupName} {$entry}"), $sourceId, $tier);
+        }
+    }
+
+    private function splitGroupAndCommand(string $path): array
+    {
+        $path = trim($path);
+        $pos  = strrpos($path, ' ');
+
+        if ($pos === false) {
+            return [$path, ''];
+        }
+
+        return [substr($path, 0, $pos), substr($path, $pos + 1)];
+    }
+
+    private function assertNoCommandGroupCollisions(): void
+    {
+        $collisions = [];
+
+        foreach ($this->groups as $group => $commands) {
+            foreach ($commands as $command) {
+                $collisions[] = [$group, $command];
+            }
+        }
+
+        foreach ($this->crossAliases as $info) {
+            $collisions[] = [$info['group'], $info['command']];
+        }
+
+        foreach ($collisions as [$group, $command]) {
+            $subgroup = "{$group} {$command}";
+            foreach (array_keys($this->groups) as $candidate) {
+                if ($candidate === $subgroup || str_starts_with($candidate, "{$subgroup} ")) {
+                    throw new \LogicException(
+                        "Command '{$subgroup}' collides with subgroup '{$subgroup}': "
+                        . 'a name cannot be both a command and a subgroup. Rename one of them.'
+                    );
+                }
+            }
+        }
+    }
+
+    private function isGroupPath(string $path): bool
+    {
+        if (isset($this->groups[$path])) {
+            return true;
+        }
+
+        foreach (array_keys($this->groups) as $group) {
+            if (str_starts_with($group, "{$path} ")) {
+                return true;
+            }
+        }
+
+        foreach (array_keys($this->crossAliases) as $key) {
+            $pos         = strrpos($key, ':');
+            $sourceGroup = $pos === false ? $key : substr($key, 0, $pos);
+            if ($sourceGroup === $path || str_starts_with($sourceGroup, "{$path} ")) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function immediateSubgroups(string $group): array
+    {
+        $subgroups = [];
+
+        foreach ($this->groups as $candidate => $commands) {
+            if (!str_starts_with($candidate, "{$group} ")) {
+                continue;
+            }
+            $segment             = explode(' ', substr($candidate, strlen($group) + 1))[0];
+            $subgroups[$segment] = ($subgroups[$segment] ?? 0) + count($commands);
+        }
+
+        ksort($subgroups);
+
+        return $subgroups;
     }
 
     private function loadCommandFromFile(string $filePath, ?string $groupName, string $sourceId, string $tier): void
@@ -501,7 +604,7 @@ class CommandRegistry
 
     public function hasGroup(string $group): bool
     {
-        return isset($this->groups[$group]);
+        return $this->isGroupPath($group);
     }
 
     public function dispatch(string $group, array $args): void
@@ -514,40 +617,60 @@ class CommandRegistry
             return;
         }
 
-        // 'help' as first arg → verbose group help
-        if ($args[0] === 'help') {
-            $this->showGroupHelp($group, verbose: true);
-            return;
-        }
-
-        // Extract first non-option arg as command name
+        // Consume leading tokens forming the group path (subgroups), then the
+        // command name. Options before the command name keep belonging to the
+        // command, as before; tokens after the command name are never consumed
+        // as path segments (they may be the command's own positional arguments).
+        $groupPath   = trim($group);
         $commandName = null;
         $commandArgs = [];
+        $helpRequested = false;
+        $immediatelyAfterCommand = false;
 
         foreach ($args as $arg) {
-            if ($commandName === null && !str_starts_with($arg, '-')) {
-                $commandName = $arg;
-            } else {
+            if ($commandName !== null) {
+                if ($immediatelyAfterCommand && $arg === 'help') {
+                    $helpRequested = true;
+                    $immediatelyAfterCommand = false;
+                    continue;
+                }
                 $commandArgs[] = $arg;
+                $immediatelyAfterCommand = false;
+                continue;
             }
+            if (str_starts_with($arg, '-')) {
+                $commandArgs[] = $arg;
+                continue;
+            }
+            if ($arg === 'help') {
+                $this->showGroupHelp($groupPath, verbose: true);
+                return;
+            }
+            $candidate = trim("{$groupPath} {$arg}");
+            if ($candidate !== $groupPath && $this->isGroupPath($candidate)) {
+                $groupPath = $candidate;
+                continue;
+            }
+            $commandName = $arg;
+            $immediatelyAfterCommand = true;
         }
 
         if (!$commandName) {
-            $this->showGroupHelp($group);
+            $this->showGroupHelp($groupPath);
             return;
         }
 
         // --help after command name → show command help
-        if ($isHelp) {
-            $this->showCommandHelp($group, $commandName);
+        if ($isHelp || $helpRequested) {
+            $this->showCommandHelp($groupPath, $commandName);
             return;
         }
 
-        $command = $this->resolveCommand($group, $commandName);
+        $command = $this->resolveCommand($groupPath, $commandName);
 
         if (!$command) {
-            echo "✗ Comando '{$commandName}' no encontrado en grupo '{$group}'.\n\n";
-            $this->showGroupHelp($group);
+            echo "✗ Comando '{$commandName}' no encontrado en grupo '{$groupPath}'.\n\n";
+            $this->showGroupHelp($groupPath);
             exit(1);
         }
 
@@ -587,11 +710,29 @@ class CommandRegistry
     {
         if (!$group) {
             $this->showAllGroups();
-        } elseif (!$command) {
-            $this->showGroupHelp($group);
-        } else {
-            $this->showCommandHelp($group, $command);
+            return;
         }
+
+        if ($command === null || $command === '') {
+            $this->showGroupHelp($group);
+            return;
+        }
+
+        if ($this->resolveCommand($group, $command) !== null) {
+            $this->showCommandHelp($group, $command);
+            return;
+        }
+
+        // $command may carry the remaining path: "capacity" (subgroup help) or
+        // "capacity show" (nested command help).
+        [$cmdGroup, $cmdName] = $this->splitGroupAndCommand("{$group} {$command}");
+
+        if ($cmdName !== '' && $this->resolveCommand($cmdGroup, $cmdName) !== null) {
+            $this->showCommandHelp($cmdGroup, $cmdName);
+            return;
+        }
+
+        $this->showGroupHelp(trim("{$group} {$command}"));
     }
 
     public function showAllGroups(): void
@@ -634,7 +775,7 @@ class CommandRegistry
 
     public function showGroupHelp(string $group, bool $verbose = false): void
     {
-        if (!isset($this->groups[$group])) {
+        if (!$this->isGroupPath($group)) {
             echo "✗ Grupo '{$group}' no encontrado.\n";
             $this->showAllGroups();
             return;
@@ -642,7 +783,7 @@ class CommandRegistry
 
         echo "\nComandos del grupo '{$group}':\n\n";
 
-        foreach ($this->groups[$group] as $commandName) {
+        foreach ($this->groups[$group] ?? [] as $commandName) {
             $command = $this->commands["{$group}:{$commandName}"];
             $help    = $command->getHelp();
             $config  = $help['config'];
@@ -671,6 +812,23 @@ class CommandRegistry
             }
         }
 
+        if (!$verbose && !empty($this->groups[$group])) {
+            echo "\n";
+        }
+
+        // Show immediate subgroups (nested groups below this one)
+        $subgroups = $this->immediateSubgroups($group);
+
+        if (!empty($subgroups)) {
+            echo "Subgrupos de '{$group}':\n\n";
+            foreach ($subgroups as $name => $count) {
+                $plural = $count === 1 ? 'comando' : 'comandos';
+                printf("  %-28s (%d %s)\n", $name, $count, $plural);
+            }
+            echo "\n";
+            echo "Usa 'php com {$group} <subgrupo>' para explorar un subgrupo.\n\n";
+        }
+
         // Show cross-group aliases for this group
         $groupCrossAliases = array_filter(
             $this->crossAliases,
@@ -692,6 +850,34 @@ class CommandRegistry
 
         echo "Usa 'php com {$group} <comando> --help' para detalles de un comando.\n";
         echo "Usa 'php com {$group} help' para ayuda completa del grupo.\n\n";
+
+        $this->showGroupHelpParameters($group);
+    }
+
+    public function showGroupHelpParameters(string $group): void
+    {
+        $parameters = $this->groupHelpParameters[$group] ?? [];
+        $options    = $parameters['options'] ?? [];
+        $flags      = $parameters['flags'] ?? [];
+
+        if (empty($options) && empty($flags)) {
+            return;
+        }
+
+        echo "Parámetros comunes del grupo '{$group}':\n";
+
+        foreach ($options as $name => $definition) {
+            $value       = $definition['value'] ?? '<value>';
+            $description = $definition['describe'] ?? '';
+            printf("  %-30s %s\n", "--{$name}={$value}", $description);
+        }
+
+        foreach ($flags as $name => $definition) {
+            $description = $definition['describe'] ?? '';
+            printf("  %-30s %s\n", "--{$name}", $description);
+        }
+
+        echo "\n";
     }
 
     public function showCommandHelp(string $group, string $commandName): void
