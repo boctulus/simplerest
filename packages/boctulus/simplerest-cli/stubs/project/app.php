@@ -81,7 +81,10 @@ Config::set('', $config);
 
 /* i18n (boctulus/simplerest-i18n) */
 
-Translate::useGettext($config['translate']['use_gettext']);
+// i18n is optional (boctulus/simplerest-i18n)
+if (class_exists(Translate::class)) {
+    Translate::useGettext($config['translate']['use_gettext']);
+}
 
 if (PHP_SAPI === 'cli') {
     $lang = null;
@@ -90,7 +93,9 @@ if (PHP_SAPI === 'cli') {
     $lang = $req->shiftQuery('lang') ?? $req->header('Accept-Language');
 }
 
-setLang($lang);
+if (function_exists('setLang')) {
+    setLang($lang);
+}
 
 foreach ($config['providers'] as $provider) {
     $p = new $provider();

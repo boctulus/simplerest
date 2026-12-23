@@ -32,7 +32,6 @@
     },
     "classmap": [
       "packages/boctulus/simplerest-scaffolding/src/",
-      "packages/boctulus/simplerest-api-clients/src/",
       "packages/boctulus/simplerest-brevo/src/",
       "packages/boctulus/simplerest-i18n/src/",
       "packages/boctulus/simplerest-bootstrap/src/",
