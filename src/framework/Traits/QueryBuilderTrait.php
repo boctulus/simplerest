@@ -1437,7 +1437,16 @@ trait QueryBuilderTrait
 		return $q;
 	}
 
-	function whereFormedQuery()
+	/*
+		Cuerpo del WHERE (sin el filtro automatico de deleted_at).
+
+		Unica implementacion del ensamblado de where[] + where_group_op[] +
+		where_raw_q: la comparten SELECT (whereFormedQuery), UPDATE y DELETE.
+		Los elementos de where[] son predicados "bare" (group() incluye los
+		suyos parentizados) y where_group_op[ix] guarda la conjunción que los
+		precede; where[0] no lleva conjunción porque abre la lista.
+	*/
+	protected function whereBody(): string
 	{
 		$where = $this->where_raw_q . ' ';
 
@@ -1463,7 +1472,12 @@ trait QueryBuilderTrait
 			}
 		}
 
-		$where = trim($where);
+		return trim($where);
+	}
+
+	function whereFormedQuery()
+	{
+		$where = $this->whereBody();
 
 		if ($this->inSchema([$this->deletedAt])) {
 			if (!$this->show_deleted) {
@@ -1503,7 +1517,8 @@ trait QueryBuilderTrait
 			$having = trim($having);
 
 			if (!empty($having)) {
-				$having = "($having) AND " . $implode . ' ';
+				$op = $this->having_group_op[0] ?? 'AND';
+				$having = "($having) $op " . $implode . ' ';
 			} else {
 				$having = "$implode ";
 			}
@@ -2202,8 +2217,6 @@ trait QueryBuilderTrait
 	// crea un grupo dentro del where
 	function group(callable $closure, string $conjunction = 'AND', bool $negate = false)
 	{
-		$not = $negate ? ' NOT ' : '';
-
 		$m = new Model();
 		call_user_func($closure, $m);
 
@@ -2214,11 +2227,16 @@ trait QueryBuilderTrait
 			$w_vals   	= $m->getWhereVals();
 			$w_raw_vals = $m->getWhereRawVals();
 
-			$this->where[] = "$conjunction $not($w_formed)";
+			// El predicado se guarda sin conjunción (igual que _where) y la
+			// conjunción real va a where_group_op: los consumidores que
+			// ensamblan WHERE (SELECT, UPDATE, DELETE) la anteponen ellos mismos.
+			// Antes el elemento era "AND (...)" y update()/delete() producian
+			// "... AND AND (...)" al hacer implode(' AND ', where).
+			$this->where[] = ' ' . ($negate ? 'NOT ' : '') . '(' . $w_formed . ')';
 			$this->w_vars  = array_merge($this->w_vars, $w_vars);
 			$this->w_vals  = array_merge($this->w_vals, $w_raw_vals, $w_vals); // *
 
-			$this->where_group_op[] = '';
+			$this->where_group_op[] = $conjunction;
 		}
 
 
@@ -2229,11 +2247,11 @@ trait QueryBuilderTrait
 			$h_vals   	= $m->getHavingVals();
 			$h_raw_vals = $m->getHavingRawVals();
 
-			$this->having[] = "$conjunction $not($h_formed)";
+			$this->having[] = ' ' . ($negate ? 'NOT ' : '') . '(' . $h_formed . ')';
 			$this->h_vars  = array_merge($this->h_vars, $h_vars);
 			$this->h_vals  = array_merge($this->h_vals, $h_raw_vals, $h_vals); // *
 
-			$this->having_group_op[] = '';
+			$this->having_group_op[] = $conjunction;
 		}
 
 		return $this;
@@ -3111,19 +3129,7 @@ trait QueryBuilderTrait
 			$set .= ', ' . $this->quoteIdentifier($this->updatedAt) . " = '$at'";
 		}
 
-		if (!empty($this->where)) {
-			$where = implode(' AND ', $this->where);
-		} else {
-			$where = '';
-		}
-
-		if (!empty($this->where_raw_q)) {
-			if (!empty($where)) {
-				$where = $this->where_raw_q . " AND $where";
-			} else {
-				$where = $this->where_raw_q;
-			}
-		}
+		$where = $this->whereBody();
 
 		if (trim($where) == '') {
 			throw new SqlException("WHERE can not be empty in UPDATE statement");
@@ -3320,23 +3326,12 @@ trait QueryBuilderTrait
 
 		$this->onDeleting($data);
 
-		$where = '';
-		if (!empty($this->where)) {
-			$where = implode(' AND ', $this->where);
-		}
+		$where = $this->whereBody();
 
 		$where = trim($where);
 
-		if (empty($where) && empty($this->where_raw_q)) {
+		if (empty($where)) {
 			throw new \Exception("DELETE statement requieres WHERE condition");
-		}
-
-		if (!empty($this->where_raw_q)) {
-			if (!empty($where)) {
-				$where = $this->where_raw_q . " AND $where";
-			} else {
-				$where = $this->where_raw_q;
-			}
 		}
 
 		$q = "DELETE FROM " . DB::quote($this->from()) . " WHERE " . $where;
@@ -3373,14 +3368,9 @@ trait QueryBuilderTrait
 			throw new \Exception("Undelete is not available");
 		}
 
-		$where = '';
-		if (!empty($this->where)) {
-			$where = implode(' AND ', $this->where);
-		}
+		$where = $this->whereBody();
 
-		$where = trim($where);
-
-		if (empty($where) && empty($this->where_raw_q)) {
+		if (trim($where) == '') {
 			throw new \Exception("Lacks WHERE condition");
 		}
 
