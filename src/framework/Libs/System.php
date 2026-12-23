@@ -8,6 +8,24 @@ class System
 {
     static $res_code;
 
+    static function isDevelopment(){
+        $env = strtolower(Config::get('app_env'));
+        return in_array(
+            $env,
+            ['local', 'dev', 'development'],
+            true
+        );
+    }
+
+    static function isProduction(){
+        $env = strtolower(Config::get('app_env'));
+        return in_array(
+            $env,
+            ['prod', 'production'],
+            true
+        );
+    }
+
     static function getOS(){
         return defined('PHP_OS_FAMILY') ? PHP_OS_FAMILY : PHP_OS;
     }
