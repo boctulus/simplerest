@@ -35,7 +35,8 @@
     }
   },
   "scripts": {
-    "post-root-package-install": "@php scripts/composer/create-project.php"
+    "post-root-package-install": "@php scripts/composer/create-project.php",
+    "post-autoload-dump": "@php scripts/composer/dump-dev-autoload.php"
   },
   "config": {
     "optimize-autoloader": true
