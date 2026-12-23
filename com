@@ -33,7 +33,7 @@ if ($args === []) {
 }
 
 if ($args[0] === 'help') {
-    $registry->showHelp($args[1] ?? null, $args[2] ?? null);
+    $registry->showHelp($args[1] ?? null, isset($args[2]) ? implode(' ', array_slice($args, 2)) : null);
     exit(0);
 }
 

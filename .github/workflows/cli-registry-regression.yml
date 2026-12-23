@@ -1,0 +1,47 @@
+name: CLI registry regression
+on:
+  pull_request:
+    paths:
+      - 'com'
+      - 'src/framework/Commands/BaseCommand.php'
+      - 'src/framework/Libs/CommandRegistry.php'
+      - 'unit-tests/command/CommandRegistryNestedGroupsTest.php'
+      - '.github/workflows/cli-registry-regression.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'com'
+      - 'src/framework/Commands/BaseCommand.php'
+      - 'src/framework/Libs/CommandRegistry.php'
+      - 'unit-tests/command/CommandRegistryNestedGroupsTest.php'
+      - '.github/workflows/cli-registry-regression.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  nested-groups:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php: ['8.1', '8.2', '8.3', '8.4']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring, dom, xml, xmlwriter
+          tools: phpunit:10
+          coverage: none
+      - name: Run isolated CLI registry regression tests
+        shell: bash
+        run: |
+          php -l com
+          php -l src/framework/Libs/CommandRegistry.php
+          php -l unit-tests/command/CommandRegistryNestedGroupsTest.php
+          cat > "$RUNNER_TEMP/cli-registry-bootstrap.php" <<'PHP'
+          <?php
+          require getcwd() . '/src/framework/Commands/BaseCommand.php';
+          require getcwd() . '/src/framework/Libs/CommandRegistry.php';
+          PHP
+          phpunit --no-configuration --bootstrap "$RUNNER_TEMP/cli-registry-bootstrap.php" unit-tests/command/CommandRegistryNestedGroupsTest.php
